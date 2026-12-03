@@ -19,7 +19,7 @@
     "webpack-dev-server": "^4.15.1"
   },
   "scripts": {
-    "build": "run-p build:**",
+    "build": "npm run build:peggy-commonjs && npm run build:web && npm run build:esm",
     "build:web": "webpack",
     "build:peggy-commonjs": "peggy ./peggyjs/chord2mml_chord2ast.pegjs --output ./src/chord2mml_chord2ast.cjs",
     "build:esm": "npm run gen:peggy-esm && node esbuild.esm.mjs",
