@@ -11316,16 +11316,18 @@ function deleteProperties(ast) {
   return ast;
 }
 function getNotesByChord(root, quality, inversionMode, openHarmonyMode, octaveOffset) {
-  let notes = getNotes(root, quality);
+  let notes = getNotesWithoutOmit(root, quality);
   notes = inversionAndOpenHarmony(notes, inversionMode, openHarmonyMode);
   notes = keyShiftNotes(notes, octaveOffset * 12);
+  notes = applyOmit(notes, quality, root);
   return notes;
 }
 function getNotesByChordOverBassNote(upperRoot, upperQuality, lowerRoot, inversionMode, openHarmonyMode, octaveOffsetUpper, octaveOffsetLower) {
   let lowerNotes = [lowerRoot];
-  let upperNotes = getNotes(upperRoot, upperQuality);
+  let upperNotes = getNotesWithoutOmit(upperRoot, upperQuality);
   upperNotes = inversionAndOpenHarmony(upperNotes, inversionMode, openHarmonyMode);
   upperNotes = keyShiftUpperNotes(upperNotes, lowerNotes);
+  upperNotes = applyOmit(upperNotes, upperQuality, upperRoot);
   let notes = concatLowerAndUpper(upperNotes, octaveOffsetUpper, lowerNotes, octaveOffsetLower);
   notes = keyShiftNotes(notes, -12);
   return notes;
@@ -11333,12 +11335,13 @@ function getNotesByChordOverBassNote(upperRoot, upperQuality, lowerRoot, inversi
 function concatLowerAndUpper(upperNotes, octaveOffsetUpper, lowerNotes, octaveOffsetLower) {
   lowerNotes = keyShiftNotes(lowerNotes, octaveOffsetLower * 12);
   upperNotes = keyShiftNotes(upperNotes, octaveOffsetUpper * 12);
-  if (upperNotes[0] <= lowerNotes[lowerNotes.length - 1]) throw new Error(`ERROR : lower\u3068upper\u304C\u885D\u7A81\u3057\u307E\u3057\u305F lowerNotes:${lowerNotes} upperNotes:${upperNotes}`);
+  if (upperNotes.length && lowerNotes.length && upperNotes[0] <= lowerNotes[lowerNotes.length - 1]) throw new Error(`ERROR : lower\u3068upper\u304C\u885D\u7A81\u3057\u307E\u3057\u305F lowerNotes:${lowerNotes} upperNotes:${upperNotes}`);
   let notes = [];
   notes.push(...lowerNotes, ...upperNotes);
   return notes;
 }
 function keyShiftUpperNotes(upperNotes, lowerNotes) {
+  if (!upperNotes.length || !lowerNotes.length) return upperNotes;
   while (upperNotes[0] <= lowerNotes[lowerNotes.length - 1]) {
     upperNotes = keyShiftNotes(upperNotes, 12);
   }
@@ -11347,8 +11350,9 @@ function keyShiftUpperNotes(upperNotes, lowerNotes) {
 function getNotesByInversionChord(upperRoot, upperQuality, lowerRoot, bassPlayMode, octaveOffset) {
   if (bassPlayMode == "root") {
     let lowerNotes = [upperRoot];
-    let upperNotes = getNotes(upperRoot, upperQuality);
+    let upperNotes = getNotesWithoutOmit(upperRoot, upperQuality);
     upperNotes = inversionByTargetNote(upperNotes, lowerRoot);
+    upperNotes = applyOmit(upperNotes, upperQuality, upperRoot);
     let notes = concatLowerAndUpper(
       upperNotes,
       octaveOffset,
@@ -11359,15 +11363,16 @@ function getNotesByInversionChord(upperRoot, upperQuality, lowerRoot, bassPlayMo
     notes = keyShiftNotes(notes, -12);
     return notes;
   } else {
-    let notes = getNotes(upperRoot, upperQuality);
+    let notes = getNotesWithoutOmit(upperRoot, upperQuality);
     notes = keyShiftNotes(notes, octaveOffset * 12);
     notes = inversionByTargetNote(notes, lowerRoot);
+    notes = applyOmit(notes, upperQuality, upperRoot);
     return notes;
   }
 }
 function getNotesByPolychord(upperRoot, upperQuality, upperInversion, lowerRoot, lowerQuality, lowerInversion, octaveOffsetUpper, octaveOffsetLower) {
-  let upperNotes = getNotes(upperRoot, upperQuality);
-  let lowerNotes = getNotes(lowerRoot, lowerQuality);
+  let upperNotes = getNotesWithoutOmit(upperRoot, upperQuality);
+  let lowerNotes = getNotesWithoutOmit(lowerRoot, lowerQuality);
   upperNotes = inversionAndOpenHarmony(
     upperNotes,
     upperInversion,
@@ -11381,11 +11386,13 @@ function getNotesByPolychord(upperRoot, upperQuality, upperInversion, lowerRoot,
     ""
   );
   upperNotes = keyShiftUpperNotes(upperNotes, lowerNotes);
+  upperNotes = applyOmit(upperNotes, upperQuality, upperRoot);
+  lowerNotes = applyOmit(lowerNotes, lowerQuality, lowerRoot);
   let notes = concatLowerAndUpper(upperNotes, octaveOffsetUpper, lowerNotes, octaveOffsetLower);
   notes = keyShiftNotes(notes, -12);
   return notes;
 }
-function getNotes(root, quality) {
+function getNotesWithoutOmit(root, quality) {
   const q = quality.split(",");
   let notes = [];
   switch (q[0]) {
@@ -11445,16 +11452,6 @@ function getNotes(root, quality) {
   }
   for (let o of q) {
     switch (o) {
-      case "omit1":
-        notes = notes.filter((e) => e !== 0);
-        break;
-      case "omit3":
-        notes = notes.filter((e) => ![3, 4].includes(e));
-        break;
-      // 短三度と長三度を削除
-      case "omit5":
-        notes = notes.filter((e) => e !== 7);
-        break;
       case "add2":
         notes = addNote(notes, 2);
         break;
@@ -11483,6 +11480,30 @@ function getNotes(root, quality) {
   }
   notes = keyShiftNotes(notes, root);
   return notes;
+}
+function applyOmit(notes, quality, root) {
+  const q = quality.split(",");
+  for (let o of q) {
+    switch (o) {
+      case "omit1":
+        notes = omitIntervals(notes, root, [0]);
+        break;
+      case "omit3":
+        notes = omitIntervals(notes, root, [3, 4]);
+        break;
+      // 短三度と長三度を削除
+      case "omit5":
+        notes = omitIntervals(notes, root, [7]);
+        break;
+    }
+  }
+  return notes;
+}
+function omitIntervals(notes, root, intervals) {
+  return notes.filter((note) => !intervals.includes(normalizeMod(note - root, 12)));
+}
+function normalizeMod(n, modulo) {
+  return (n % modulo + modulo) % modulo;
 }
 function addNote(notes, n) {
   if (!notes.includes(n)) {
@@ -11790,15 +11811,101 @@ function isSharpByKeyAndScale(key, offsets, twelveIonians) {
   }
 }
 
+// src/chord2mml_preprocess.ts
+function replaceHyphenToDot(s) {
+  return s.replace(/-/g, (match, offset, str) => {
+    let leftIdx = offset - 1;
+    while (leftIdx >= 0 && /\s/.test(str[leftIdx])) leftIdx--;
+    if (leftIdx >= 0 && /[A-G#＃♯b♭]/.test(str[leftIdx])) return match;
+    return "\u30FB";
+  });
+}
+function replaceMinorRomanNumerals(s) {
+  return s.replace(/\bvii(?![a-zA-Z])/g, "VIIm").replace(/\biii(?![a-zA-Z])/g, "IIIm").replace(/\bvi(?![a-zA-Z])/g, "VIm").replace(/\biv(?![a-zA-Z])/g, "IVm").replace(/\bii(?![a-zA-Z])/g, "IIm").replace(/\bv(?![a-zA-Z])/g, "Vm").replace(/\bi(?![a-zA-Z])/g, "Im");
+}
+var preprocessTransforms = [replaceHyphenToDot, replaceMinorRomanNumerals];
+function getAllCombinations(funcs) {
+  const results = [];
+  const n = funcs.length;
+  for (let i = 0; i < 1 << n; i++) {
+    let seq = [];
+    for (let j = 0; j < n; j++) {
+      if (i & 1 << j) seq.push(funcs[j]);
+    }
+    if (seq.length === 0) seq = [(x) => x];
+    results.push(seq);
+  }
+  const perms = [];
+  for (const seq of results) {
+    if (seq.length <= 1) {
+      perms.push(seq);
+    } else {
+      perms.push(...permute(seq));
+    }
+  }
+  return perms;
+}
+function permute(arr) {
+  if (arr.length <= 1) return [arr];
+  const result = [];
+  for (let i = 0; i < arr.length; i++) {
+    const rest = arr.slice(0, i).concat(arr.slice(i + 1));
+    for (const p of permute(rest)) {
+      result.push([arr[i], ...p]);
+    }
+  }
+  return result;
+}
+function preprocessChord(chord) {
+  const tried = /* @__PURE__ */ new Set([chord]);
+  for (const seq of getAllCombinations(preprocessTransforms)) {
+    let candidate = chord;
+    for (const fn of seq) {
+      candidate = fn(candidate);
+    }
+    if (tried.has(candidate)) continue;
+    tried.add(candidate);
+    try {
+      peg$parse(candidate);
+      return candidate;
+    } catch (_e) {
+    }
+  }
+  return chord;
+}
+
 // src/chord2mml.ts
-var chord2mml = { parse: peg$parse };
-chord2mml.parse = function(chord) {
+function parseInternal(chord) {
   let ast = peg$parse(chord);
   ast = astToAst(ast);
   const notes = astToNotes(ast);
   const mml = notesToMml(notes);
   return mml;
+}
+var chord2mml = { parse: peg$parse };
+chord2mml.parse = function(chord) {
+  let originalError;
+  try {
+    return parseInternal(chord);
+  } catch (e) {
+    originalError = e;
+  }
+  const tried = /* @__PURE__ */ new Set([chord]);
+  for (const seq of getAllCombinations(preprocessTransforms)) {
+    let candidate = chord;
+    for (const fn of seq) {
+      candidate = fn(candidate);
+    }
+    if (tried.has(candidate)) continue;
+    tried.add(candidate);
+    try {
+      return parseInternal(candidate);
+    } catch (_e) {
+    }
+  }
+  throw originalError;
 };
 export {
-  chord2mml
+  chord2mml,
+  preprocessChord
 };
